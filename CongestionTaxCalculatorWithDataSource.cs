@@ -1,0 +1,96 @@
+using System;
+using congestion.calculator.Enums;
+using congestion.calculator.Interfaces;
+public class CongestionTaxCalculatorWithDataSource
+{
+    private readonly ITaxRuleRepository _taxRuleRepository;
+    CongestionTaxCalculatorWithDataSource(ITaxRuleRepository taxRuleRepository)
+    {
+        _taxRuleRepository = taxRuleRepository;
+    }   
+
+    /**
+         * Calculate the total toll fee for one day
+         *
+         * @param vehicle - the vehicle
+         * @param dates   - date and time of all passes on one day
+         * @return - the total congestion tax for that day
+         */
+
+    public int GetTax(Vehicle vehicle, DateTime[] dates)
+    {
+        Array.Sort(dates);
+        DateTime intervalStart = dates[0];
+        int totalFee = 0;
+
+        foreach (DateTime date in dates)
+        {
+            int nextFee = GetTollFee(date, vehicle);
+            int tempFee = GetTollFee(intervalStart, vehicle);
+            int maxFee = 0;
+
+            TimeSpan difference = date - intervalStart;
+            double minutes = difference.TotalMinutes;
+
+            if (minutes > 0 && minutes <= 60)
+            {
+                if (totalFee > 0) totalFee -= maxFee == 0 ? tempFee : maxFee;
+                if(tempFee > maxFee) maxFee = tempFee;
+                if (nextFee > maxFee) maxFee = nextFee;
+                totalFee += maxFee;
+            }
+            else
+            {
+                maxFee = 0;
+                totalFee += nextFee;
+                intervalStart = date;
+            }
+        }
+
+        return totalFee;
+    }
+
+    private int GetTollFee(DateTime date, Vehicle vehicle)
+    {
+        if (IsTollFreeDate(date) || IsTollFreeVehicle(vehicle)) return 0;
+
+        return _taxRuleRepository.GetTaxRuleAmountByTime(date);
+
+    }
+
+    private bool IsTollFreeDate(DateTime date)
+    {
+        int year = date.Year;
+        int month = date.Month;
+        int day = date.Day;
+
+        if (date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday) return true;
+
+        if (year != 2013) return false;
+
+        if ((month == 1 && day == 1) ||
+            (month == 3 && (day == 28 || day == 29)) ||
+            (month == 4 && (day == 1 || day == 30)) ||
+            (month == 5 && (day == 1 || day == 8 || day == 9)) ||
+            (month == 6 && (day == 5 || day == 6 || day == 21)) ||
+            month == 7 ||
+            (month == 11 && day == 1) ||
+            (month == 12 && (day == 24 || day == 25 || day == 26 || day == 31)))
+        {
+            return true;
+        }
+        
+        return false;
+    }
+
+    private bool IsTollFreeVehicle(Vehicle vehicle)
+    {
+        if (vehicle == null) return false;
+        string vehicleType = vehicle.GetVehicleType();
+        return vehicleType.Equals(TollFreeVehicles.Motorcycle.ToString()) ||
+               vehicleType.Equals(TollFreeVehicles.Emergency.ToString()) ||
+               vehicleType.Equals(TollFreeVehicles.Diplomat.ToString()) ||
+               vehicleType.Equals(TollFreeVehicles.Foreign.ToString()) ||
+               vehicleType.Equals(TollFreeVehicles.Military.ToString());
+    }
+}
